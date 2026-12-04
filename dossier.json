@@ -2,7 +2,7 @@
   "competition": "news-image-20261204",
   "date": "FRIDAY 4 DECEMBER 2026",
   "date_check_items": 12,
-  "entry_bytes": 121155,
+  "entry_bytes": 99256,
   "fields_count": 19,
   "fields_named_on_page": [
     "BUSINESS",
@@ -45,8 +45,8 @@
     "Western Europe"
   ],
   "regions_count": 13,
-  "rendered_chars": 3866,
-  "rendered_words": 764,
+  "rendered_chars": 3862,
+  "rendered_words": 761,
   "scheduled_items": 4,
   "stories_also": 16,
   "stories_featured": 13,
@@ -55,7 +55,7 @@
     "13",
     "5,366",
     "6.00%",
-    "13:30",
+    "$92.94",
     "+3.8\u00b0C",
     "5\u20133"
   ],

@@ -68,27 +68,32 @@ def _glyph(font, size, ch):
     aw, ah = spec["w"], spec["h"]
     gx = g["x"] + g["dx"]
     gy = g["y"] + spec["baseline"] + g["dy"]
-    # bilinear resample of the mask rect into tw x th
+    # AREA-MAX (max-pool) resample of the mask rect into tw x th.
+    # FIX (NI-04 winners-way, 4 Des): the old bilinear resample averaged
+    # each ~6x6 source block, so a thin stroke (~1px at target size --
+    # e.g. the bottom bar of "E", the foot of "L") was diluted with the
+    # empty space around it until it vanished: E rendered as F, L as I
+    # in all ~10-11px text. Taking the DARKEST source pixel in each
+    # target pixel's source block preserves thin strokes instead.
     out = bytearray(tw * th)
     for y in range(th):
-        sy = (y + 0.5) / scale - 0.5
-        y0 = int(math.floor(sy))
-        fy = sy - y0
+        y0 = max(0, int(math.floor(y / scale)))
+        y1 = min(g["h"], max(y0 + 1, int(math.ceil((y + 1) / scale))))
         for x in range(tw):
-            sx = (x + 0.5) / scale - 0.5
-            x0 = int(math.floor(sx))
-            fx = sx - x0
-            acc = 0.0
-            for dy2, wy in ((0, 1 - fy), (1, fy)):
-                yy = y0 + dy2
-                if yy < 0 or yy >= g["h"]:
-                    continue
+            x0 = max(0, int(math.floor(x / scale)))
+            x1 = min(g["w"], max(x0 + 1, int(math.ceil((x + 1) / scale))))
+            best = 0
+            for yy in range(y0, y1):
                 row = (gy + yy) * aw + gx
-                for dx2, wx in ((0, 1 - fx), (1, fx)):
-                    xx = x0 + dx2
-                    if 0 <= xx < g["w"]:
-                        acc += raw[row + xx] * wx * wy
-            out[y * tw + x] = int(acc + 0.5)
+                for xx in range(x0, x1):
+                    v = raw[row + xx]
+                    if v > best:
+                        best = v
+                        if best == 255:
+                            break
+                if best == 255:
+                    break
+            out[y * tw + x] = best
     res = (bytes(out), tw, th, g["dx"] * scale, g["dy"] * scale)
     _GLYPH_CACHE[key] = res
     return res
@@ -262,8 +267,8 @@ STRIP = [
     ("13", "KYIV DEAD, 2–3 DEC", "BBC"),
     ("5,366", "NEPAL FLOOD DEAD", "OFFICIALS"),
     ("6.00%", "RBI REPO RATE", "REUTERS"),
-    ("13:30", "UTC · US JOBS REPORT", "BLS"),
-    ("+3.8°C", "EL NIÑO JAN PEAK", "WMO"),
+    ("$92.94", "BRENT CRUDE", "REUTERS"),
+    ("+3.8°C", "EL NINO JAN PEAK", "WMO"),
     ("5–3", "GUKESH LEADS", "MATCH"),
 ]
 
@@ -336,14 +341,14 @@ ALSO = [
     (14, "Qaeda arrest", "SECURITY", "Middle East"),
     (15, "Torino 120 years", "CULTURE", "Southern Europe"),
     (16, "Taichung MRT art", "CULTURE", "East Asia"),
-    (17, "Caribbean El Niño warning", "CLIMATE", "Caribbean"),
+    (17, "Caribbean El Nino warning", "CLIMATE", "Caribbean"),
     (18, "Houthi attack", "SECURITY", "Middle East"),
     (19, "Morocco FIFA 5th", "SPORT", "North Africa"),
     (20, "Vodafone €433M", "BUSINESS", "Western Europe"),
     (21, "UAE quits Sudan Quad", "DIPLOMACY", "Middle East"),
     (22, "Sudan conflict", "CONFLICT", "East Africa"),
     (23, "Turkey 5.5 quake", "DISASTER", "West Asia"),
-    (24, "Sánchez probe", "POLITICS", "Western Europe"),
+    (24, "Sanchez probe", "POLITICS", "Western Europe"),
     (25, "Hezbollah protest", "SOCIETY", "Middle East"),
     (26, "Riemann proof", "SCIENCE", "Global"),
     (27, "Harry and Meghan", "SOCIETY", "Western Europe"),
@@ -399,17 +404,17 @@ def draw_strip(cv):
         if i:
             cv.vline(int(x) - 4, y0 + 28, 52, LINE, 1)
         cv.draw_text(x + 8, y0 + 52, num, "bold", 30, RED if i in (0, 1) else INK)
-        if text_width(label, "bold", 11) > cw - 16:
+        if text_width(label, "bold", 12) > cw - 16:
             cv.issues.append("strip label too wide: %r" % label)
-        cv.draw_text(x + 8, y0 + 68, label, "bold", 11, INK)
-        cv.draw_text(x + 8, y0 + 80, "SOURCE: " + src, "sans", 9, GREY)
+        cv.draw_text(x + 8, y0 + 68, label, "bold", 12, INK)
+        cv.draw_text(x + 8, y0 + 80, "SOURCE: " + src, "sans", 12, GREY)
     cv.hline(16, 168, 992, INK, 2)
 
 
 def draw_rate_chart(cv, x, y, w):
     """RBI chart: 5.50% grey bar, 6.00% green bar, red rising arrow."""
     base = y + 48
-    cv.draw_text(x, y + 12, "REPO RATE", "bold", 10, GREY)
+    cv.draw_text(x, y + 12, "REPO RATE", "bold", 12, GREY)
     b1x, b2x = x + 30, x + w - 110
     cv.rect(b1x, base - 22, 56, 22, (150, 150, 150))
     cv.rect(b2x, base - 38, 56, 38, GREEN)
@@ -420,8 +425,8 @@ def draw_rate_chart(cv, x, y, w):
     cv.line(b2x - 8, base - 38, b2x, base - 38, RED, 3)
     cv.line(b2x, base - 46, b2x, base - 38, RED, 3)
     cv.hline(x, base, w, INK, 2)
-    cv.draw_text(x, base + 12, "BEFORE", "sans", 9, GREY)
-    cv.draw_text(x + w, base + 12, "NOW", "sans", 9, GREY, align="right")
+    cv.draw_text(x, base + 12, "BEFORE", "sans", 12, GREY)
+    cv.draw_text(x + w, base + 12, "NOW", "sans", 12, GREY, align="right")
 
 
 def draw_heroes(cv):
@@ -441,8 +446,8 @@ def draw_heroes(cv):
         cv.draw_text(x + 20, y0 + 34, str(h["num"]), "bold", 13, WHITE,
                      align="center")
         cv.draw_text(x + 40, y0 + 34, h["field"], "bold", 13, h["color"])
-        cv.badge(x + cw - 8 - (int(text_width(h["badge"], "bold", 11)) + 10),
-                 y0 + 18, h["badge"], bg=INK, size=11)
+        cv.badge(x + cw - 8 - (int(text_width(h["badge"], "bold", 12)) + 10),
+                 y0 + 18, h["badge"], bg=INK, size=12)
         y = y0 + 62
         n, y = cv.para(x + 14, y, h["headline"], "bold", 22, cw - 28, 27,
                        max_lines=2)
@@ -461,12 +466,12 @@ def draw_heroes(cv):
             n, y = cv.para(x + 14, y, h["body"], "sans", 12, cw - 28, 14,
                            max_lines=5)
         y += 6
-        cv.draw_text(x + 14, y + 12, "WHY IT MATTERS", "bold", 11, RED)
+        cv.draw_text(x + 14, y + 12, "WHY IT MATTERS", "bold", 12, RED)
         y += 16
         n, y = cv.para(x + 14, y, h["why"], "sans", 12, cw - 28, 14,
                        max_lines=2)
         cv.draw_text(x + 14, y0 + hh - 10, h["source"] + " · 4 DEC",
-                     "sans", 10, GREY)
+                     "sans", 12, GREY)
 
 
 def draw_grid(cv):
@@ -485,7 +490,7 @@ def draw_grid(cv):
             cv.disc(x + 16, y + 16, 10, INK)
             cv.draw_text(x + 16, y + 20, str(num), "bold", 11, WHITE,
                          align="center")
-            cv.draw_text(x + 30, y + 20, field, "bold", 11, RED)
+            cv.draw_text(x + 30, y + 20, field, "bold", 12, RED)
             yy = y + 36
             n, yy = cv.para(x + 10, yy, head, "bold", 15, cw - 20, 17,
                             max_lines=2)
@@ -493,7 +498,7 @@ def draw_grid(cv):
             n, yy = cv.para(x + 10, yy, body, "sans", 11, cw - 20, 13,
                             max_lines=4)
             cv.draw_text(x + 10, y + hh - 9, badge + " · 4 DEC",
-                         "sans", 9, GREY)
+                         "sans", 12, GREY)
 
 
 def draw_map(cv):
@@ -517,10 +522,10 @@ def draw_map(cv):
                 (252, 842), (222, 828), (202, 812)], LAND)  # Asia
     cv.polygon([(276, 862), (306, 860), (312, 874), (292, 884), (274, 876)],
                LAND)                                   # Oceania
-    cv.draw_text(52, 812, "N AMERICA", "bold", 8, GREY)
-    cv.draw_text(160, 880, "AFRICA", "bold", 8, GREY)
-    cv.draw_text(60, 900, "S AMERICA", "bold", 8, GREY)
-    cv.draw_text(272, 872, "OCEANIA", "bold", 8, GREY)
+    cv.draw_text(52, 812, "N AMERICA", "bold", 10, GREY)
+    cv.draw_text(160, 880, "AFRICA", "bold", 10, GREY)
+    cv.draw_text(60, 900, "S AMERICA", "bold", 10, GREY)
+    cv.draw_text(272, 872, "OCEANIA", "bold", 10, GREY)
     for num, (px, py) in sorted(PINS.items()):
         cv.disc(px, py, 9, RED, ring=WHITE)
         cv.draw_text(px, py + 4, str(num), "bold", 11, WHITE, align="center")
@@ -538,21 +543,21 @@ def draw_also(cv):
         line = "%d. %s" % (num, head.upper())
         cv.draw_text(x, y + 12, line, "bold", 12, INK)
         fw = text_width(line, "bold", 12)
-        cv.draw_text(x + fw + 6, y + 12, "· " + field, "sans", 10, GREY)
+        cv.draw_text(x + fw + 6, y + 12, "· " + field, "sans", 12, GREY)
 
 
 def draw_date_check(cv):
     y = 922
     cv.hline(16, y, 992, LINE, 1)
-    cv.draw_text(16, y + 16, "DATE CHECK — NOT 4 DEC:", "bold", 11, INK)
-    x = 16 + int(text_width("DATE CHECK — NOT 4 DEC:", "bold", 11)) + 10
+    cv.draw_text(16, y + 16, "DATE CHECK — NOT 4 DEC:", "bold", 12, INK)
+    x = 16 + int(text_width("DATE CHECK — NOT 4 DEC:", "bold", 12)) + 10
     for i, (name, when) in enumerate(DATE_CHECK):
         item = "%s %s" % (name, when)
         if i == 6:
             y += 14
             x = 16
-        cv.draw_text(x, y + 16, item, "sans", 11, GREY)
-        x += int(text_width(item, "sans", 11)) + 22
+        cv.draw_text(x, y + 16, item, "sans", 12, GREY)
+        x += int(text_width(item, "sans", 12)) + 22
     return y
 
 
@@ -561,9 +566,9 @@ def draw_scheduled(cv):
     cv.rect(0, y0, W, H - y0, NAVY)
     cv.draw_text(16, y0 + 20, "WHAT'S NEXT", "bold", 14, WHITE)
     bw = cv.badge(16 + int(text_width("WHAT'S NEXT", "bold", 14)) + 10,
-                  y0 + 8, "SCHEDULED", bg=GREEN, size=11)
+                  y0 + 8, "SCHEDULED", bg=GREEN, size=12)
     cv.draw_text(1008, y0 + 20, "OFFICIAL AGENDAS ONLY — NOT PREDICTIONS",
-                 "sans", 10, (170, 190, 210), align="right")
+                 "sans", 12, (170, 190, 210), align="right")
     for i, (when, what, src) in enumerate(SCHEDULED):
         col = i % 2
         row = i // 2
@@ -573,7 +578,7 @@ def draw_scheduled(cv):
         w = text_width(when, "bold", 12)
         cv.draw_text(x + w + 8, y, "· " + what, "bold", 12, WHITE)
         w2 = w + 8 + text_width("· " + what, "bold", 12)
-        cv.draw_text(x + w2 + 6, y, "(" + src + ")", "sans", 10,
+        cv.draw_text(x + w2 + 6, y, "(" + src + ")", "sans", 12,
                      (170, 190, 210))
 
 
